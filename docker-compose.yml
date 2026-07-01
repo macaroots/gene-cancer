@@ -1,0 +1,33 @@
+services:
+  jupyter:
+    image: tensorflow/tensorflow:cuda
+    # image: tensorflow/tensorflow:latest-gpu-jupyter
+    container_name: cancer-gpu
+    ports:
+      - "8888:8888"
+
+    volumes:
+      - ./notebooks:/tf/notebooks
+      - ./data:/tf/data
+
+    # environment:
+    #   - TF_FORCE_GPU_ALLOW_GROWTH=true
+    #   - NVIDIA_VISIBLE_DEVICES=all
+
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+
+  # jupyter:
+  #   build: .
+  #   # image: jupyter/scipy-notebook
+  #   # image: jupyter/datascience-notebook
+  #   # image: tensorflow/tensorflow:latest-gpu-jupyter
+  #   volumes:
+  #     # - "./notebooks:/tf/notebooks"
+  #     - "./notebooks:/home/jovyan/work"
