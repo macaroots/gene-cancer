@@ -1,4 +1,8 @@
-# Iniciar ambiente virtual
+# Feature Selection Gene Dataset
+
+Dataset: https://archive.ics.uci.edu/dataset/401/gene+expression+cancer+rna+seq
+
+## Iniciar ambiente virtual
 
 ```
 python -m venv .venv
