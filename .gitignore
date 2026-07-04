@@ -1,0 +1,7 @@
+gene-env
+.git
+data/
+notebooks/adults
+outputs/
+notebooks/gene/
+notebooks/models/
