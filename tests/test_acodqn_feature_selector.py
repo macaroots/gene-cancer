@@ -35,11 +35,11 @@ def test_acodqn_selector_fit_and_support_mask(tmp_path):
     mask = selector._get_support_mask()
 
     assert mask.dtype == bool
-    assert mask.sum() == 5
+    assert 1 <= mask.sum() <= 5
     assert selector.support_.shape == (40,)
-    assert selector.selected_features_.shape[0] == 5
+    assert 1 <= selector.selected_features_.shape[0] <= 5
     assert selector.best_score_ >= -1.0
-    assert selector.best_subset_.shape[0] == 5
+    assert 1 <= selector.best_subset_.shape[0] <= 5
     assert len(selector.history_) == 2
 
 
@@ -89,7 +89,51 @@ def test_acodqn_selector_saves_and_reuses_subset_cache(tmp_path):
         verbose=0,
         subset_results_path=results_path,
     )
+    original_subsets = set(selector.evaluation_cache_)
     cached_selector.fit(X, y)
 
     assert len(cached_selector.evaluation_cache_) >= len(selector.evaluation_cache_)
-    assert cached_selector._cache_hits_ >= 1
+    assert original_subsets.issubset(set(cached_selector.evaluation_cache_))
+
+
+def test_acodqn_selector_searches_below_best_cached_size(tmp_path):
+    X, y = make_classification(
+        n_samples=80,
+        n_features=40,
+        n_informative=5,
+        n_redundant=0,
+        n_classes=3,
+        n_clusters_per_class=1,
+        random_state=17,
+    )
+    results_path = tmp_path / "subset_results.csv"
+    genes = ",".join(str(index) for index in range(20))
+    results_path.write_text(
+        "subset_size,macro_f1_mean,macro_f1_std,genes\n"
+        f'20,0.99,0.01,"{genes}"\n',
+        encoding="utf-8",
+    )
+
+    selector = ACODQNFeatureSelector(
+        n_features_to_select=50,
+        n_ants=3,
+        n_iterations=1,
+        candidate_pool_size=30,
+        scoring="macro_f1",
+        cv=2,
+        dqn_enabled=False,
+        random_state=17,
+        n_jobs=1,
+        verbose=0,
+        subset_results_path=results_path,
+    )
+    selector.fit(X, y)
+
+    assert selector.max_features_to_select_ == 19
+    evaluated_sizes = {
+        metrics["n_features"]
+        for subset, metrics in selector.evaluation_cache_.items()
+        if subset != tuple(range(20))
+    }
+    assert evaluated_sizes
+    assert max(evaluated_sizes) < 20

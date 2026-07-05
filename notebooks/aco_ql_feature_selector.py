@@ -40,9 +40,10 @@ class FeatureSelectionEnv:
 
     def reset(self, subset: Optional[Iterable[int]] = None) -> np.ndarray:
         if subset is None:
+            subset_size = self.selector._sample_subset_size()
             subset = self.rng.choice(
                 self.selector.candidate_features_,
-                size=self.selector.n_features_to_select_,
+                size=subset_size,
                 replace=False,
             )
         self.current_subset = set(int(x) for x in subset)
@@ -298,6 +299,8 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
             else clone(self.estimator)
         )
         self.n_features_to_select_ = min(int(self.n_features_to_select), self.n_features_in_)
+        self.min_features_to_select_ = 1
+        self.max_features_to_select_ = self.n_features_to_select_
         self.candidate_pool_size_ = min(int(self.candidate_pool_size), self.n_features_in_)
         self.holdout_size_ = self._normalize_holdout_size(self.holdout_size, y_checked.shape[0])
         self.dqn_state_dim_ = int(self.dqn_state_dim or 9)
@@ -334,20 +337,23 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
             Path(self.subset_results_path) if self.subset_results_path is not None else None
         )
         self._load_evaluation_cache_from_csv()
+        self._set_search_size_bounds_from_cache()
 
         self._print_progress(
             "Starting ACODQN feature selection: "
             f"iterations={int(self.n_iterations)}, ants={int(self.n_ants)}, "
-            f"target_features={self.n_features_to_select_}, "
+            f"feature_size_range={self.min_features_to_select_}-{self.max_features_to_select_}, "
             f"cached_subsets={len(self.evaluation_cache_)}"
         )
 
         for iteration in range(1, int(self.n_iterations) + 1):
             start_time = time.time()
             ants = []
+            self._current_iteration_ = iteration
             self._print_progress(
                 f"Iteration {iteration}/{int(self.n_iterations)} started "
                 f"(best={self._format_score(self.best_score_)}, "
+                f"best_size={len(self.best_subset_)}, "
                 f"cache_hits={self._cache_hits_}, new_evals={self._cache_misses_})"
             )
             for ant_index in range(int(self.n_ants)):
@@ -361,6 +367,7 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
                 self._print_progress(
                     f"  Ant {ant_index + 1}/{int(self.n_ants)}: "
                     f"score={self._format_score(metrics['score'])}, "
+                    f"size={metrics['n_features']}, "
                     f"best={self._format_score(self.best_score_)}",
                     level=2,
                 )
@@ -386,6 +393,7 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
                 f"{last_history['duration']:.1f}s | "
                 f"iteration_best={self._format_score(last_history['best_score_iteration'])} | "
                 f"global_best={self._format_score(self.best_score_)} | "
+                f"best_size={len(self.best_subset_)} | "
                 f"cached={len(self.evaluation_cache_)} | "
                 f"cache_hits={self._cache_hits_} | new_evals={self._cache_misses_}"
             )
@@ -604,31 +612,78 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
         return np.clip(pheromone, float(self.pheromone_min), float(self.pheromone_max))
 
     def _construct_ant_subset(self, base_subset=None) -> np.ndarray:
+        target_size = self._sample_subset_size()
         if base_subset is None:
             subset = set()
         else:
             subset = set(int(x) for x in base_subset if 0 <= int(x) < self.n_features_in_)
-        subset = self._repair_to_target(subset)
+        subset = self._repair_to_target(subset, target_size=target_size)
 
-        while len(subset) < self.n_features_to_select_:
+        while len(subset) < target_size:
             candidate = self._select_candidate(subset)
             if candidate is None:
                 break
             subset.add(candidate)
-        return self._repair_to_target(subset)
+        return self._repair_to_target(subset, target_size=target_size)
 
-    def _repair_to_target(self, subset: set[int]) -> set[int]:
+    def _repair_to_target(self, subset: set[int], target_size: Optional[int] = None) -> set[int]:
         subset = set(int(i) for i in subset if 0 <= int(i) < self.n_features_in_)
         subset = subset.intersection(set(self.candidate_features_)) if len(self.candidate_features_) else subset
-        if len(subset) > self.n_features_to_select_:
-            while len(subset) > self.n_features_to_select_:
+        max_size = self.max_features_to_select_
+        min_size = self.min_features_to_select_
+        if target_size is not None:
+            target_size = int(np.clip(target_size, min_size, max_size))
+            max_size = target_size
+            min_size = target_size
+        if len(subset) > max_size:
+            while len(subset) > max_size:
                 subset.remove(self._worst_feature(subset))
-        while len(subset) < self.n_features_to_select_:
+        while len(subset) < min_size:
             candidate = self._select_candidate(subset)
             if candidate is None:
                 break
             subset.add(candidate)
         return set(sorted(subset))
+
+    def _sample_subset_size(self) -> int:
+        low = int(self.min_features_to_select_)
+        high = int(self.max_features_to_select_)
+        if high <= low:
+            return low
+
+        progress = getattr(self, "_current_iteration_", 1) / max(1, int(self.n_iterations))
+        downward_pressure = min(0.95, max(0.05, progress))
+        if self._rng.rand() < downward_pressure:
+            raw = self._rng.beta(1.0, 2.0 + 4.0 * progress)
+        else:
+            raw = self._rng.rand()
+        return int(low + np.floor(raw * (high - low + 1)))
+
+    def _set_search_size_bounds_from_cache(self) -> None:
+        self.min_features_to_select_ = 1
+        cached_best_size = int(self.best_subset_.size)
+        self.max_features_to_select_ = min(
+            self.n_features_to_select_,
+            len(self.candidate_features_),
+        )
+        if cached_best_size > self.min_features_to_select_:
+            self.max_features_to_select_ = min(
+                self.max_features_to_select_,
+                cached_best_size - 1,
+            )
+        self.max_features_to_select_ = max(
+            self.min_features_to_select_,
+            int(self.max_features_to_select_),
+        )
+        if cached_best_size > self.max_features_to_select_:
+            self._recompute_best_within_size_bounds()
+
+    def _recompute_best_within_size_bounds(self) -> None:
+        self.best_subset_ = np.array([], dtype=int)
+        self.best_score_ = -np.inf
+        for subset, metrics in self.evaluation_cache_.items():
+            if self.min_features_to_select_ <= len(subset) <= self.max_features_to_select_:
+                self._update_best(subset, metrics)
 
     def _select_candidate(self, subset: set[int]) -> Optional[int]:
         chosen = None
@@ -677,7 +732,7 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
 
     def _update_pheromone(self, ants: List[Tuple[np.ndarray, Dict[str, Any]]]) -> None:
         self.pheromone_ *= 1.0 - float(self.evaporation_rate)
-        ranked = sorted(ants, key=lambda item: item[1]["score"], reverse=True)
+        ranked = sorted(ants, key=lambda item: self._subset_rank_key(item[0], item[1]), reverse=True)
         for subset, metrics in ranked[: min(5, len(ranked))]:
             if not np.isfinite(metrics["score"]):
                 continue
@@ -735,7 +790,7 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
 
     def _encode_state(self, subset: Iterable[int], score: float, X: np.ndarray) -> np.ndarray:
         selected = np.asarray(sorted(set(int(i) for i in subset if 0 <= int(i) < self.n_features_in_)), dtype=int)
-        size_norm = len(selected) / max(1, self.n_features_to_select_)
+        size_norm = len(selected) / max(1, self.max_features_to_select_)
         score_norm = 0.0 if not np.isfinite(score) else float(score)
 
         if selected.size:
@@ -785,7 +840,7 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
         if action == "add_best_candidate":
             subset_set = self._swap_low_for_high(subset_set)
         elif action == "remove_worst_feature":
-            subset_set = self._remove_worst_and_replace(subset_set)
+            subset_set = self._remove_worst_feature(subset_set)
         elif action == "swap_random":
             subset_set = self._swap_random(subset_set)
         elif action == "swap_low_heuristic_for_high_heuristic":
@@ -793,6 +848,12 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
         elif action == "swap_high_redundancy_feature":
             subset_set = self._swap_high_redundancy(subset_set, X)
         return self._repair_to_target(subset_set)
+
+    def _remove_worst_feature(self, subset: set[int]) -> set[int]:
+        if len(subset) <= self.min_features_to_select_:
+            return subset
+        subset.discard(self._worst_feature(subset))
+        return subset
 
     def _remove_worst_and_replace(self, subset: set[int]) -> set[int]:
         if len(subset) <= 1:
@@ -1058,9 +1119,14 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
         finite_scores = scores[np.isfinite(scores)]
         mean_score = float(finite_scores.mean()) if finite_scores.size else -np.inf
         best_score = float(np.max(finite_scores)) if finite_scores.size else -np.inf
-        best_subset = np.asarray(
-            list(ants[int(np.nanargmax(scores))][0]), dtype=int
-        ) if finite_scores.size else np.array([], dtype=int)
+        best_subset = (
+            np.asarray(
+                list(max(ants, key=lambda item: self._subset_rank_key(item[0], item[1]))[0]),
+                dtype=int,
+            )
+            if finite_scores.size
+            else np.array([], dtype=int)
+        )
         self.history_.append(
             {
                 "iteration": int(iteration),
@@ -1076,9 +1142,29 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
     def _update_best(self, subset: Iterable[int], metrics: Dict[str, Any]) -> None:
         if not np.isfinite(metrics["score"]):
             return
-        if metrics["score"] > self.best_score_:
+        subset_array = np.asarray(sorted(set(int(i) for i in subset)), dtype=int)
+        if self._is_better_subset(subset_array, metrics):
             self.best_score_ = float(metrics["score"])
-            self.best_subset_ = np.asarray(sorted(set(int(i) for i in subset)), dtype=int)
+            self.best_subset_ = subset_array
+
+    def _is_better_subset(self, subset: np.ndarray, metrics: Dict[str, Any]) -> bool:
+        score = float(metrics["score"])
+        if not np.isfinite(self.best_score_):
+            return True
+        if score > self.best_score_:
+            return True
+        tolerance = max(1e-12, 0.01 * max(1.0, abs(self.best_score_)))
+        return score >= self.best_score_ - tolerance and subset.size < self.best_subset_.size
+
+    def _subset_rank_key(
+        self,
+        subset: Iterable[int],
+        metrics: Dict[str, Any],
+    ) -> Tuple[float, int]:
+        score = float(metrics["score"])
+        if not np.isfinite(score):
+            score = -np.inf
+        return score, -int(metrics.get("n_features", len(tuple(subset))))
 
     def _mean_abs_correlation(self, subset: Iterable[int], X: np.ndarray) -> float:
         selected = np.asarray(sorted(set(int(i) for i in subset if 0 <= int(i) < self.n_features_in_)), dtype=int)
