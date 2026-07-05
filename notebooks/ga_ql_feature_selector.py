@@ -47,6 +47,10 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
         Prior feature subsets used to seed the population and gene frequency.
         Each feature can be given as a positional index or, when ``X`` has
         column names, as the exact feature name.
+    initial_subset_sample_sizes : iterable of int, default=(3, 5, 8, 12)
+        Small subset sizes sampled from ``initial_subsets`` during population
+        initialization. This adds pressure toward compact solutions from the
+        start instead of only perturbing large prior subsets.
     candidate_pool : iterable, default=None
         Feature indices or names preferred by random and local-search operators.
     allow_outside_pool : bool, default=False
@@ -88,6 +92,7 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
         max_features=80,
         lambda_features=0.001,
         initial_subsets=None,
+        initial_subset_sample_sizes=(3, 5, 8, 12),
         candidate_pool=None,
         allow_outside_pool=False,
         n_jobs=None,
@@ -115,6 +120,7 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
         self.max_features = max_features
         self.lambda_features = lambda_features
         self.initial_subsets = initial_subsets
+        self.initial_subset_sample_sizes = initial_subset_sample_sizes
         self.candidate_pool = candidate_pool
         self.allow_outside_pool = allow_outside_pool
         self.n_jobs = n_jobs
@@ -152,6 +158,9 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
         self._all_features_ = np.arange(self.n_features_in_, dtype=int)
         self.candidate_pool_ = self._sanitize_pool(self.candidate_pool)
         self.initial_subsets_ = self._sanitize_initial_subsets(self.initial_subsets)
+        self.initial_subset_sample_sizes_ = self._sanitize_sample_sizes(
+            self.initial_subset_sample_sizes
+        )
         self.gene_frequency_ = self._compute_gene_frequency(self.initial_subsets_)
 
         self.evaluation_cache_ = {}
@@ -268,6 +277,16 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
             raise ValueError("score_tolerance must be non-negative.")
         if not 0 <= float(self.outside_pool_fraction) <= 1:
             raise ValueError("outside_pool_fraction must be in the interval [0, 1].")
+
+    def _sanitize_sample_sizes(self, sizes):
+        if sizes is None:
+            return []
+        clean_sizes = []
+        for size in sizes:
+            size = int(size)
+            if self.min_features_ <= size <= self.max_features_:
+                clean_sizes.append(size)
+        return sorted(set(clean_sizes))
 
     def _sanitize_pool(self, candidate_pool):
         if candidate_pool is None:
@@ -410,6 +429,13 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
             if len(population) >= self.population_size_:
                 return population
 
+        for subset in self.initial_subsets_:
+            for size in self.initial_subset_sample_sizes_:
+                individual = self._sample_from_initial_subset(subset, size)
+                self._append_individual(population, seen, individual)
+                if len(population) >= self.population_size_:
+                    return population
+
         perturbation_budget = min(
             self.population_size_ - len(population),
             max(len(self.initial_subsets_) * 2, self.population_size_ // 3),
@@ -434,6 +460,20 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
             population.append(self._random_individual())
 
         return population
+
+    def _sample_from_initial_subset(self, subset, size):
+        subset = np.array(sorted(set(subset)), dtype=int)
+        size = min(max(int(size), self.min_features_), self.max_features_, subset.size)
+        if size <= 0:
+            return self._random_individual()
+
+        weights = self.gene_frequency_[subset]
+        if np.any(weights > 0):
+            weights = weights / weights.sum()
+            selected = self._rng.choice(subset, size=size, replace=False, p=weights)
+        else:
+            selected = self._rng.choice(subset, size=size, replace=False)
+        return self._repair_individual(set(selected.tolist()))
 
     def _append_individual(self, population, seen, individual):
         key = tuple(sorted(individual))
