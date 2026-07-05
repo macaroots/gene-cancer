@@ -5,3 +5,4 @@ notebooks/adults
 outputs/
 notebooks/gene/
 notebooks/models/
+notebooks/__pycache__/
