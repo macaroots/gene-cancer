@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 from numbers import Integral
 import os
 import time
@@ -247,7 +248,8 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
         local_steps=5,
         random_state=None,
         n_jobs=None,
-        verbose=0,
+        verbose=1,
+        subset_results_path="acodqn_subset_results.csv",
     ):
         self.estimator = estimator
         self.n_features_to_select = n_features_to_select
@@ -278,6 +280,7 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
         self.random_state = random_state
         self.n_jobs = n_jobs
         self.verbose = verbose
+        self.subset_results_path = subset_results_path
 
     def fit(self, X, y):
         X_checked, y_checked = check_X_y(X, y, accept_sparse=False)
@@ -324,10 +327,29 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
         self.best_subset_: np.ndarray = np.array([], dtype=int)
         self.best_score_ = -np.inf
         self._dqn_epsilon_ = float(self.dqn_epsilon_start)
+        self._cache_hits_ = 0
+        self._cache_misses_ = 0
+        self._saved_evaluations_ = 0
+        self.subset_results_path_ = (
+            Path(self.subset_results_path) if self.subset_results_path is not None else None
+        )
+        self._load_evaluation_cache_from_csv()
+
+        self._print_progress(
+            "Starting ACODQN feature selection: "
+            f"iterations={int(self.n_iterations)}, ants={int(self.n_ants)}, "
+            f"target_features={self.n_features_to_select_}, "
+            f"cached_subsets={len(self.evaluation_cache_)}"
+        )
 
         for iteration in range(1, int(self.n_iterations) + 1):
             start_time = time.time()
             ants = []
+            self._print_progress(
+                f"Iteration {iteration}/{int(self.n_iterations)} started "
+                f"(best={self._format_score(self.best_score_)}, "
+                f"cache_hits={self._cache_hits_}, new_evals={self._cache_misses_})"
+            )
             for ant_index in range(int(self.n_ants)):
                 base_subset = None
                 if self.seed_feature_sets_ and ant_index < len(self.seed_feature_sets_):
@@ -336,8 +358,17 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
                 metrics = self._evaluate_subset(X_checked, y_checked, subset)
                 ants.append((subset, metrics))
                 self._update_best(subset, metrics)
+                self._print_progress(
+                    f"  Ant {ant_index + 1}/{int(self.n_ants)}: "
+                    f"score={self._format_score(metrics['score'])}, "
+                    f"best={self._format_score(self.best_score_)}",
+                    level=2,
+                )
 
             if self.dqn_enabled and self.local_steps_ > 0:
+                self._print_progress(
+                    f"Iteration {iteration}/{int(self.n_iterations)}: running DQN local search"
+                )
                 subsets = [subset for subset, _ in ants]
                 improved = self._local_search_dqn(X_checked, y_checked, subsets)
                 ants = [
@@ -349,10 +380,25 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
 
             self._update_pheromone(ants)
             self._record_history(iteration, ants, time.time() - start_time)
+            last_history = self.history_[-1]
+            self._print_progress(
+                f"Iteration {iteration}/{int(self.n_iterations)} finished in "
+                f"{last_history['duration']:.1f}s | "
+                f"iteration_best={self._format_score(last_history['best_score_iteration'])} | "
+                f"global_best={self._format_score(self.best_score_)} | "
+                f"cached={len(self.evaluation_cache_)} | "
+                f"cache_hits={self._cache_hits_} | new_evals={self._cache_misses_}"
+            )
 
         self.selected_features_ = np.array(sorted(self.best_subset_), dtype=int)
         self.support_ = np.zeros(self.n_features_in_, dtype=bool)
         self.support_[self.selected_features_] = True
+        self._print_progress(
+            "ACODQN feature selection finished: "
+            f"best_score={self._format_score(self.best_score_)}, "
+            f"selected_features={len(self.selected_features_)}, "
+            f"results_path={self.subset_results_path_}"
+        )
         return self
 
     def _get_support_mask(self):
@@ -611,7 +657,12 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
         feature_scores = self._candidate_univariate_scores_[self.candidate_features_]
         normalized = feature_scores - float(np.nanmin(feature_scores))
         normalized = normalized / float(np.nanmax(normalized) + 1e-9)
-        seed_bonus = np.isin(self.candidate_features_, np.concatenate(self.seed_feature_sets_))
+        seed_features = (
+            np.concatenate(self.seed_feature_sets_)
+            if self.seed_feature_sets_
+            else np.array([], dtype=int)
+        )
+        seed_bonus = np.isin(self.candidate_features_, seed_features)
         return np.clip(0.7 * normalized + 0.3 * seed_bonus.astype(float), 1e-6, None)
 
     def _worst_feature(self, subset: set[int]) -> int:
@@ -803,14 +854,16 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
     def _evaluate_subset(self, X: np.ndarray, y: np.ndarray, subset: Iterable[int]) -> Dict[str, Any]:
         subset = tuple(sorted(int(i) for i in set(subset) if 0 <= int(i) < self.n_features_in_))
         if subset in self.evaluation_cache_:
+            self._cache_hits_ += 1
             return self.evaluation_cache_[subset]
         if not subset:
-            metrics = {"score": -np.inf, "n_features": 0}
+            metrics = {"score": -np.inf, "score_std": 0.0, "n_features": 0}
             self.evaluation_cache_[subset] = metrics
             return metrics
 
         X_subset = X[:, list(subset)]
         score = -np.inf
+        score_std = 0.0
         try:
             if self.holdout_size_ is not None:
                 train_X, holdout_X, train_y, holdout_y = train_test_split(
@@ -830,6 +883,7 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
                     error_score=np.nan,
                 )
                 train_mean = float(np.nanmean(train_scores))
+                score_std = float(np.nanstd(train_scores))
                 estimator = clone(self._estimator_template_)
                 estimator.fit(train_X, train_y)
                 predictions = estimator.predict(holdout_X)
@@ -852,14 +906,128 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
                     error_score=np.nan,
                 )
                 score = float(np.nanmean(scores))
+                score_std = float(np.nanstd(scores))
             if not np.isfinite(score):
                 score = -np.inf
+            if not np.isfinite(score_std):
+                score_std = 0.0
         except Exception:
             score = -np.inf
+            score_std = 0.0
 
-        metrics = {"score": score, "n_features": len(subset)}
+        metrics = {"score": score, "score_std": score_std, "n_features": len(subset)}
         self.evaluation_cache_[subset] = metrics
+        self._cache_misses_ += 1
+        self._append_evaluation_result(subset, metrics)
         return metrics
+
+    def _load_evaluation_cache_from_csv(self) -> None:
+        if self.subset_results_path_ is None or not self.subset_results_path_.exists():
+            return
+        loaded = 0
+        try:
+            with self.subset_results_path_.open("r", encoding="utf-8", newline="") as handle:
+                reader = csv.DictReader(handle)
+                for row in reader:
+                    subset = self._row_to_subset(row)
+                    if not subset:
+                        continue
+                    try:
+                        score = float(row.get("macro_f1_mean", -np.inf))
+                    except Exception:
+                        score = -np.inf
+                    try:
+                        score_std = float(row.get("macro_f1_std", 0.0))
+                    except Exception:
+                        score_std = 0.0
+                    if not np.isfinite(score):
+                        score = -np.inf
+                    if not np.isfinite(score_std):
+                        score_std = 0.0
+                    metrics = {
+                        "score": score,
+                        "score_std": score_std,
+                        "n_features": len(subset),
+                    }
+                    self.evaluation_cache_[subset] = metrics
+                    self._update_best(subset, metrics)
+                    loaded += 1
+        except Exception as exc:
+            warnings.warn(
+                f"Could not load ACODQN subset cache from {self.subset_results_path_}: {exc}",
+                RuntimeWarning,
+            )
+            return
+        if loaded:
+            self._print_progress(
+                f"Loaded {loaded} cached subset evaluations from {self.subset_results_path_}"
+            )
+
+    def _row_to_subset(self, row: Dict[str, Any]) -> Tuple[int, ...]:
+        genes = str(row.get("genes", "")).strip()
+        if not genes:
+            return tuple()
+        refs = [token.strip() for token in genes.split(",") if token.strip()]
+        indices = self._feature_refs_to_indices(refs)
+        try:
+            expected_size = int(row.get("subset_size", len(indices)))
+        except Exception:
+            expected_size = len(indices)
+        if indices.size != expected_size:
+            return tuple()
+        return tuple(sorted(int(i) for i in indices))
+
+    def _append_evaluation_result(
+        self,
+        subset: Tuple[int, ...],
+        metrics: Dict[str, Any],
+    ) -> None:
+        if self.subset_results_path_ is None:
+            return
+        try:
+            self.subset_results_path_.parent.mkdir(parents=True, exist_ok=True)
+            write_header = (
+                not self.subset_results_path_.exists()
+                or self.subset_results_path_.stat().st_size == 0
+            )
+            with self.subset_results_path_.open("a", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(
+                    handle,
+                    fieldnames=[
+                        "subset_size",
+                        "macro_f1_mean",
+                        "macro_f1_std",
+                        "genes",
+                    ],
+                )
+                if write_header:
+                    writer.writeheader()
+                writer.writerow(
+                    {
+                        "subset_size": int(len(subset)),
+                        "macro_f1_mean": float(metrics["score"]),
+                        "macro_f1_std": float(metrics.get("score_std", 0.0)),
+                        "genes": self._format_subset_genes(subset),
+                    }
+                )
+                handle.flush()
+                os.fsync(handle.fileno())
+            self._saved_evaluations_ += 1
+        except Exception as exc:
+            warnings.warn(
+                f"Could not save ACODQN subset result to {self.subset_results_path_}: {exc}",
+                RuntimeWarning,
+            )
+
+    def _format_subset_genes(self, subset: Iterable[int]) -> str:
+        return ",".join(str(self.feature_names_in_[int(index)]) for index in subset)
+
+    def _format_score(self, score: float) -> str:
+        return f"{float(score):.4f}" if np.isfinite(score) else "-inf"
+
+    def _print_progress(self, message: str, level: int = 1) -> None:
+        if int(self.verbose) >= int(level):
+            print(f"[ACODQN] {message}", flush=True)
 
     def _holdout_score(
         self,
@@ -929,4 +1097,3 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
         return isinstance(value, (str, bytes)) or (
             isinstance(value, Integral) and not isinstance(value, bool)
         )
-
