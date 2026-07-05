@@ -9,7 +9,10 @@ the current search state.
 
 from __future__ import annotations
 
+import csv
 from numbers import Integral
+import os
+from pathlib import Path
 import warnings
 
 import numpy as np
@@ -59,6 +62,10 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
         Parallel jobs passed to ``cross_val_score``.
     random_state : int, RandomState instance or None, default=None
         Random seed.
+    subset_results_path : str or path-like, default="subset_results.csv"
+        CSV file where evaluated subsets are appended. The ``suggested_by``
+        column indicates whether each subset was proposed by the genetic
+        algorithm (``GA``), Q-learning local search (``QL``), or both.
 
     Notes
     -----
@@ -110,6 +117,7 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
         shrink_bonus=0.002,
         expand_penalty=0.001,
         outside_pool_fraction=0.1,
+        subset_results_path="subset_results.csv",
     ):
         self.estimator = estimator
         self.scoring = scoring
@@ -138,6 +146,7 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
         self.shrink_bonus = shrink_bonus
         self.expand_penalty = expand_penalty
         self.outside_pool_fraction = outside_pool_fraction
+        self.subset_results_path = subset_results_path
 
     def fit(self, X, y):
         """Run the GA + Q-learning search and store the best subset."""
@@ -171,6 +180,13 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
         self.best_subset_ = tuple()
         self.best_score_ = -np.inf
         self.best_fitness_ = -np.inf
+        self._loaded_evaluations_ = 0
+        self._saved_evaluations_ = 0
+        self._ql_suggested_subsets_ = set()
+        self.subset_results_path_ = (
+            Path(self.subset_results_path) if self.subset_results_path is not None else None
+        )
+        self._load_evaluation_cache_from_csv()
 
         population = self._initialize_population()
 
@@ -189,7 +205,9 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
 
         if not self.best_subset_:
             first = self._repair_individual(set())
-            metrics = self._evaluate_individual(first, X_checked, y_checked)
+            metrics = self._evaluate_individual(
+                first, X_checked, y_checked, suggested_by="GA"
+            )
             self._update_best(first, metrics)
 
         self.support_mask_ = np.zeros(self.n_features_in_, dtype=bool)
@@ -553,21 +571,35 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
         evaluated = []
         for individual in population:
             repaired = self._repair_individual(individual)
-            metrics = self._evaluate_individual(repaired, X, y)
+            key = tuple(sorted(repaired))
+            suggested_by = "QL" if key in self._ql_suggested_subsets_ else "GA"
+            metrics = self._evaluate_individual(
+                repaired, X, y, suggested_by=suggested_by
+            )
             self._update_best(repaired, metrics)
             evaluated.append((repaired, metrics))
         evaluated.sort(key=lambda item: item[1]["fitness"], reverse=True)
         return evaluated
 
-    def _evaluate_individual(self, individual, X, y):
+    def _evaluate_individual(self, individual, X, y, suggested_by="GA"):
         repaired = self._repair_individual(individual)
         key = tuple(sorted(repaired))
+        if "QL" in self._source_set(suggested_by):
+            self._ql_suggested_subsets_.add(key)
         if key in self.evaluation_cache_:
+            self._register_evaluation_source(key, suggested_by)
             return self.evaluation_cache_[key]
 
         if not key:
-            metrics = {"score": -np.inf, "fitness": -np.inf, "n_features": 0}
+            metrics = {
+                "score": -np.inf,
+                "score_std": 0.0,
+                "fitness": -np.inf,
+                "n_features": 0,
+                "suggested_by": self._normalize_source(suggested_by),
+            }
             self.evaluation_cache_[key] = metrics
+            self._append_evaluation_result(key, metrics)
             return metrics
 
         X_subset = X[:, list(key)]
@@ -582,15 +614,26 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
                 error_score=np.nan,
             )
             score = float(np.nanmean(scores))
+            score_std = float(np.nanstd(scores))
             if not np.isfinite(score):
                 score = -np.inf
+            if not np.isfinite(score_std):
+                score_std = 0.0
         except Exception:
             score = -np.inf
+            score_std = 0.0
 
         penalty = float(self.lambda_features) * (len(key) / self.max_features_)
         fitness = score - penalty if np.isfinite(score) else -np.inf
-        metrics = {"score": score, "fitness": fitness, "n_features": len(key)}
+        metrics = {
+            "score": score,
+            "score_std": score_std,
+            "fitness": fitness,
+            "n_features": len(key),
+            "suggested_by": self._normalize_source(suggested_by),
+        }
         self.evaluation_cache_[key] = metrics
+        self._append_evaluation_result(key, metrics)
         return metrics
 
     def _update_best(self, individual, metrics):
@@ -638,11 +681,15 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
             child = self._crossover(parent1, parent2)
 
             if self._rng.rand() < float(self.mutation_rate):
-                old_metrics = self._evaluate_individual(child, X, y)
+                old_metrics = self._evaluate_individual(
+                    child, X, y, suggested_by="GA"
+                )
                 state = self._state_for(child, old_metrics["score"], 0.0, X)
                 action = self._choose_q_action(state)
                 mutated = self._apply_action(child, action, X, y)
-                new_metrics = self._evaluate_individual(mutated, X, y)
+                new_metrics = self._evaluate_individual(
+                    mutated, X, y, suggested_by="QL"
+                )
                 improvement = self._safe_difference(
                     new_metrics["fitness"], old_metrics["fitness"]
                 )
@@ -962,6 +1009,236 @@ class GAQLFeatureSelector(SelectorMixin, BaseEstimator):
         if new_size > old_size and np.isfinite(new_score) and new_score <= old_score:
             reward -= float(self.expand_penalty)
         return float(reward)
+
+    def _register_evaluation_source(self, subset, suggested_by):
+        metrics = self.evaluation_cache_.get(tuple(sorted(subset)))
+        if metrics is None:
+            return
+
+        previous = self._source_set(metrics.get("suggested_by"))
+        current = self._source_set(suggested_by)
+        combined = previous.union(current)
+        normalized = self._format_source(combined)
+        if normalized == metrics.get("suggested_by"):
+            return
+
+        metrics["suggested_by"] = normalized
+        self._update_evaluation_result(tuple(sorted(subset)), metrics)
+
+    def _load_evaluation_cache_from_csv(self):
+        if self.subset_results_path_ is None or not self.subset_results_path_.exists():
+            return
+        if self.subset_results_path_.stat().st_size == 0:
+            return
+
+        loaded = 0
+        try:
+            self._ensure_subset_results_header()
+            _, rows = self._read_subset_results()
+            for row in rows:
+                subset = self._row_to_subset(row)
+                if not subset or subset in self.evaluation_cache_:
+                    continue
+
+                metrics = self._row_to_metrics(row, subset)
+                self.evaluation_cache_[subset] = metrics
+                self._update_best(subset, metrics)
+                if "QL" in self._source_set(metrics.get("suggested_by")):
+                    self._ql_suggested_subsets_.add(subset)
+                loaded += 1
+        except Exception as exc:
+            warnings.warn(
+                f"Could not load GAQL subset cache from {self.subset_results_path_}: {exc}",
+                RuntimeWarning,
+            )
+            return
+
+        self._loaded_evaluations_ = loaded
+
+    def _row_to_subset(self, row):
+        genes = str(row.get("genes", "")).strip()
+        if not genes:
+            return tuple()
+
+        refs = [token.strip() for token in genes.split(",") if token.strip()]
+        indices = self._csv_feature_refs_to_indices(refs)
+        try:
+            expected_size = int(row.get("subset_size", len(indices)))
+        except Exception:
+            expected_size = len(indices)
+
+        if indices.size != expected_size:
+            return tuple()
+        return tuple(sorted(int(index) for index in indices))
+
+    def _row_to_metrics(self, row, subset):
+        score = self._safe_float(row.get("macro_f1_mean"), default=-np.inf)
+        score_std = self._safe_float(row.get("macro_f1_std"), default=0.0)
+        fitness = self._safe_float(row.get("fitness"), default=np.nan)
+        if not np.isfinite(fitness):
+            penalty = float(self.lambda_features) * (len(subset) / self.max_features_)
+            fitness = score - penalty if np.isfinite(score) else -np.inf
+
+        return {
+            "score": score,
+            "score_std": score_std,
+            "fitness": fitness,
+            "n_features": len(subset),
+            "suggested_by": self._normalize_source(row.get("suggested_by"), default=""),
+        }
+
+    def _csv_feature_refs_to_indices(self, refs):
+        indices = []
+        for ref in refs:
+            index, status = self._feature_ref_to_index(ref)
+            if status == "ok":
+                indices.append(index)
+        return np.unique(np.asarray(indices, dtype=int))
+
+    def _safe_float(self, value, default):
+        try:
+            result = float(value)
+        except Exception:
+            return default
+        return result if np.isfinite(result) else default
+
+    def _append_evaluation_result(self, subset, metrics):
+        if self.subset_results_path_ is None:
+            return
+        try:
+            self._ensure_subset_results_header()
+            write_header = (
+                not self.subset_results_path_.exists()
+                or self.subset_results_path_.stat().st_size == 0
+            )
+            fieldnames = self._subset_result_fieldnames_for_write()
+            with self.subset_results_path_.open("a", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(
+                    handle, fieldnames=fieldnames, extrasaction="ignore"
+                )
+                if write_header:
+                    writer.writeheader()
+                writer.writerow(self._evaluation_result_row(subset, metrics))
+                handle.flush()
+                os.fsync(handle.fileno())
+            self._saved_evaluations_ += 1
+        except Exception as exc:
+            warnings.warn(
+                f"Could not save GAQL subset result to {self.subset_results_path_}: {exc}",
+                RuntimeWarning,
+            )
+
+    def _update_evaluation_result(self, subset, metrics):
+        if self.subset_results_path_ is None or not self.subset_results_path_.exists():
+            return
+        try:
+            fieldnames, rows = self._read_subset_results()
+            if not fieldnames:
+                return
+            target_subset = tuple(sorted(subset))
+            updated = False
+            for row in rows:
+                if self._row_to_subset(row) == target_subset:
+                    updated_row = self._evaluation_result_row(subset, metrics)
+                    updated_row["selector"] = row.get("selector", updated_row["selector"])
+                    row.update(updated_row)
+                    updated = True
+            if updated:
+                self._write_subset_results(fieldnames, rows)
+        except Exception as exc:
+            warnings.warn(
+                f"Could not update GAQL subset result in {self.subset_results_path_}: {exc}",
+                RuntimeWarning,
+            )
+
+    def _ensure_subset_results_header(self):
+        if self.subset_results_path_ is None:
+            return
+        self.subset_results_path_.parent.mkdir(parents=True, exist_ok=True)
+        if not self.subset_results_path_.exists() or self.subset_results_path_.stat().st_size == 0:
+            return
+
+        fieldnames, rows = self._read_subset_results()
+        desired = self._subset_result_fieldnames()
+        if not fieldnames:
+            return
+        missing = [field for field in desired if field not in fieldnames]
+        if not missing:
+            return
+
+        updated_fieldnames = list(fieldnames) + missing
+        for row in rows:
+            for field in missing:
+                row.setdefault(field, "")
+        self._write_subset_results(updated_fieldnames, rows)
+
+    def _read_subset_results(self):
+        with self.subset_results_path_.open("r", encoding="utf-8", newline="") as handle:
+            reader = csv.DictReader(handle)
+            fieldnames = list(reader.fieldnames or [])
+            rows = [dict(row) for row in reader]
+        return fieldnames, rows
+
+    def _write_subset_results(self, fieldnames, rows):
+        with self.subset_results_path_.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fieldnames, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(rows)
+            handle.flush()
+            os.fsync(handle.fileno())
+
+    def _evaluation_result_row(self, subset, metrics):
+        return {
+            "selector": "gaql",
+            "subset_size": int(len(subset)),
+            "macro_f1_mean": float(metrics["score"]),
+            "macro_f1_std": float(metrics.get("score_std", 0.0)),
+            "fitness": float(metrics["fitness"]),
+            "suggested_by": self._normalize_source(metrics.get("suggested_by")),
+            "genes": self._format_subset_genes(subset),
+        }
+
+    def _subset_result_fieldnames(self):
+        return [
+            "selector",
+            "subset_size",
+            "macro_f1_mean",
+            "macro_f1_std",
+            "fitness",
+            "suggested_by",
+            "genes",
+        ]
+
+    def _subset_result_fieldnames_for_write(self):
+        if (
+            self.subset_results_path_ is not None
+            and self.subset_results_path_.exists()
+            and self.subset_results_path_.stat().st_size > 0
+        ):
+            fieldnames, _ = self._read_subset_results()
+            if fieldnames:
+                return fieldnames
+        return self._subset_result_fieldnames()
+
+    def _format_subset_genes(self, subset):
+        return ",".join(str(self.feature_names_in_[int(index)]) for index in subset)
+
+    def _normalize_source(self, suggested_by, default="GA"):
+        return self._format_source(self._source_set(suggested_by), default=default)
+
+    def _source_set(self, suggested_by):
+        if suggested_by is None:
+            return set()
+        if isinstance(suggested_by, str):
+            tokens = suggested_by.replace("+", ",").replace(";", ",").split(",")
+        else:
+            tokens = list(suggested_by)
+        sources = {str(token).strip().upper() for token in tokens if str(token).strip()}
+        return {source for source in sources if source in {"GA", "QL"}}
+
+    def _format_source(self, sources, default="GA"):
+        ordered = [source for source in ("GA", "QL") if source in sources]
+        return "+".join(ordered) if ordered else default
 
     def _safe_difference(self, new_value, old_value):
         if np.isfinite(new_value) and np.isfinite(old_value):
