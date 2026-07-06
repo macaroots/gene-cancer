@@ -250,7 +250,7 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
         random_state=None,
         n_jobs=None,
         verbose=1,
-        subset_results_path="acodqn_subset_results.csv",
+        subset_results_path="subset_results.csv",
     ):
         self.estimator = estimator
         self.n_features_to_select = n_features_to_select
@@ -1046,31 +1046,21 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
         if self.subset_results_path_ is None:
             return
         try:
-            self.subset_results_path_.parent.mkdir(parents=True, exist_ok=True)
+            self._ensure_subset_results_header()
             write_header = (
                 not self.subset_results_path_.exists()
                 or self.subset_results_path_.stat().st_size == 0
             )
+            fieldnames = self._subset_result_fieldnames_for_write()
             with self.subset_results_path_.open("a", encoding="utf-8", newline="") as handle:
                 writer = csv.DictWriter(
                     handle,
-                    fieldnames=[
-                        "subset_size",
-                        "macro_f1_mean",
-                        "macro_f1_std",
-                        "genes",
-                    ],
+                    fieldnames=fieldnames,
+                    extrasaction="ignore",
                 )
                 if write_header:
                     writer.writeheader()
-                writer.writerow(
-                    {
-                        "subset_size": int(len(subset)),
-                        "macro_f1_mean": float(metrics["score"]),
-                        "macro_f1_std": float(metrics.get("score_std", 0.0)),
-                        "genes": self._format_subset_genes(subset),
-                    }
-                )
+                writer.writerow(self._evaluation_result_row(subset, metrics))
                 handle.flush()
                 os.fsync(handle.fileno())
             self._saved_evaluations_ += 1
@@ -1079,6 +1069,83 @@ class ACODQNFeatureSelector(BaseEstimator, SelectorMixin):
                 f"Could not save ACODQN subset result to {self.subset_results_path_}: {exc}",
                 RuntimeWarning,
             )
+
+    def _ensure_subset_results_header(self) -> None:
+        if self.subset_results_path_ is None:
+            return
+        self.subset_results_path_.parent.mkdir(parents=True, exist_ok=True)
+        if not self.subset_results_path_.exists() or self.subset_results_path_.stat().st_size == 0:
+            return
+
+        fieldnames, rows = self._read_subset_results()
+        desired = self._subset_result_fieldnames()
+        if not fieldnames:
+            return
+        missing = [field for field in desired if field not in fieldnames]
+        if not missing:
+            return
+
+        updated_fieldnames = list(fieldnames) + missing
+        for row in rows:
+            for field in missing:
+                row.setdefault(field, "")
+        self._write_subset_results(updated_fieldnames, rows)
+
+    def _read_subset_results(self) -> Tuple[List[str], List[Dict[str, Any]]]:
+        with self.subset_results_path_.open("r", encoding="utf-8", newline="") as handle:
+            reader = csv.DictReader(handle)
+            fieldnames = list(reader.fieldnames or [])
+            rows = [dict(row) for row in reader]
+        return fieldnames, rows
+
+    def _write_subset_results(
+        self,
+        fieldnames: Sequence[str],
+        rows: Sequence[Dict[str, Any]],
+    ) -> None:
+        with self.subset_results_path_.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fieldnames, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(rows)
+            handle.flush()
+            os.fsync(handle.fileno())
+
+    def _evaluation_result_row(
+        self,
+        subset: Tuple[int, ...],
+        metrics: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        return {
+            "selector": "acodqn",
+            "subset_size": int(len(subset)),
+            "macro_f1_mean": float(metrics["score"]),
+            "macro_f1_std": float(metrics.get("score_std", 0.0)),
+            "genes": self._format_subset_genes(subset),
+            "fitness": "",
+            "suggested_by": "ACODQN",
+        }
+
+    def _subset_result_fieldnames(self) -> List[str]:
+        return [
+            "selector",
+            "subset_size",
+            "macro_f1_mean",
+            "macro_f1_std",
+            "genes",
+            "fitness",
+            "suggested_by",
+        ]
+
+    def _subset_result_fieldnames_for_write(self) -> List[str]:
+        if (
+            self.subset_results_path_ is not None
+            and self.subset_results_path_.exists()
+            and self.subset_results_path_.stat().st_size > 0
+        ):
+            fieldnames, _ = self._read_subset_results()
+            if fieldnames:
+                return fieldnames
+        return self._subset_result_fieldnames()
 
     def _format_subset_genes(self, subset: Iterable[int]) -> str:
         return ",".join(str(self.feature_names_in_[int(index)]) for index in subset)
