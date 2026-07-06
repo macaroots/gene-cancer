@@ -2,7 +2,7 @@ gene-env
 .git
 data/
 notebooks/adults
-outputs/
 notebooks/gene/
 notebooks/models/
 __pycache__/
+correlatio.csv

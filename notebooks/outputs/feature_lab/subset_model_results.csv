@@ -1,0 +1,103 @@
+selector,subset_name,n_features,model_name,holdout_accuracy,holdout_macro_f1
+gaql,gaql__linear_svc__2026-07-05-14-31-55,7,Linear SVC,1.0,1.0
+gaql,gaql__linear_svc__2026-07-05-14-31-55,7,Extra Trees,1.0,1.0
+gridsearch_best,gridsearch_best__best_model__2026-07-05-17-04-59,20,Extra Trees,1.0,1.0
+selectkbest_mutual_info_classif_k20,selectkbest_mutual_info_classif_k20__extra_trees,20,Logistic Regression,1.0,1.0
+selectkbest_mutual_info_classif_k20,selectkbest_mutual_info_classif_k20__extra_trees,20,Linear SVC,1.0,1.0
+selectkbest_mutual_info_classif_k20,selectkbest_mutual_info_classif_k20__extra_trees,20,Extra Trees,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__extra_trees,50,Logistic Regression,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__extra_trees,50,Linear SVC,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__extra_trees,50,Random Forest,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__extra_trees,50,Extra Trees,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__extra_trees,50,Gaussian NB,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__gaussian_nb,50,Random Forest,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__gaussian_nb,50,Extra Trees,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__gaussian_nb,50,Gaussian NB,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__linear_svc,50,Random Forest,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__linear_svc,50,Extra Trees,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__linear_svc,50,Gaussian NB,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__logistic_regression,50,Linear SVC,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__logistic_regression,50,Extra Trees,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__logistic_regression,50,Gaussian NB,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__mlp,50,Logistic Regression,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__mlp,50,Linear SVC,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__mlp,50,Random Forest,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__mlp,50,Extra Trees,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__mlp,50,Gaussian NB,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__random_forest,50,Logistic Regression,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__random_forest,50,Linear SVC,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__random_forest,50,Extra Trees,1.0,1.0
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__random_forest,50,Gaussian NB,1.0,1.0
+variancethreshold,variancethreshold__extra_trees,20254,Logistic Regression,1.0,1.0
+variancethreshold,variancethreshold__extra_trees,20254,Linear SVC,1.0,1.0
+gaql,gaql__linear_svc,23,Logistic Regression,0.9937888198757764,0.994710743801653
+gaql,gaql__linear_svc,23,Linear SVC,0.9937888198757764,0.994710743801653
+gaql,gaql__linear_svc0,28,Extra Trees,0.9937888198757764,0.994710743801653
+gaql,gaql__linear_svc__2026-07-05-14-31-55,7,Logistic Regression,0.9937888198757764,0.994710743801653
+gridsearch_best,gridsearch_best__best_model__2026-07-05-17-04-59,20,Linear SVC,0.9937888198757764,0.994710743801653
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__gaussian_nb,50,Logistic Regression,0.9937888198757764,0.994710743801653
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__gaussian_nb,50,Linear SVC,0.9937888198757764,0.994710743801653
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__linear_svc,50,Logistic Regression,0.9937888198757764,0.994710743801653
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__linear_svc,50,Linear SVC,0.9937888198757764,0.994710743801653
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__logistic_regression,50,Logistic Regression,0.9937888198757764,0.994710743801653
+variancethreshold,variancethreshold__extra_trees,20254,Random Forest,0.9937888198757764,0.994710743801653
+variancethreshold,variancethreshold__extra_trees,20254,Extra Trees,0.9937888198757764,0.994710743801653
+gaql,gaql__linear_svc__2026-07-05-14-31-55,7,Random Forest,0.9937888198757764,0.9905495634309194
+selectkbest_mutual_info_classif_k20,selectkbest_mutual_info_classif_k20__extra_trees,20,Random Forest,0.9937888198757764,0.990269698572184
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__logistic_regression,50,Random Forest,0.9937888198757764,0.9900396151669497
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__random_forest,50,Random Forest,0.9937888198757764,0.9900396151669497
+gaql,gaql__linear_svc,23,Random Forest,0.9875776397515528,0.9893139040680025
+gaql,gaql__linear_svc,23,Extra Trees,0.9875776397515528,0.9893139040680025
+gaql,gaql__linear_svc0,28,Logistic Regression,0.9875776397515528,0.9893139040680025
+gaql,gaql__linear_svc0,28,Random Forest,0.9875776397515528,0.9893139040680025
+gridsearch_best,gridsearch_best__best_model__2026-07-05-17-04-59,20,Logistic Regression,0.9875776397515528,0.9893139040680025
+selectfrommodel_extratrees_k50,selectfrommodel_extratrees_k50__extra_trees,50,Logistic Regression,0.9875776397515528,0.9893139040680025
+selectfrommodel_extratrees_k50,selectfrommodel_extratrees_k50__extra_trees,50,Linear SVC,0.9875776397515528,0.9893139040680025
+selectfrommodel_extratrees_k50,selectfrommodel_extratrees_k50__extra_trees,50,Extra Trees,0.9875776397515528,0.9893139040680025
+selectkbest_f_classif_k50,selectkbest_f_classif_k50__extra_trees,50,Logistic Regression,0.9875776397515528,0.9893139040680025
+selectkbest_f_classif_k50,selectkbest_f_classif_k50__extra_trees,50,Random Forest,0.9875776397515528,0.9893139040680025
+gridsearch_best,gridsearch_best__best_model__2026-07-05-17-04-59,20,Random Forest,0.9875776397515528,0.9866333349358204
+gaql,gaql__linear_svc,23,Gaussian NB,0.9875776397515528,0.9849711631037288
+selectkbest_f_classif_k50,selectkbest_f_classif_k50__extra_trees,50,Gaussian NB,0.9875776397515528,0.9849711631037288
+gaql,gaql__linear_svc0,28,Gaussian NB,0.9875776397515528,0.9847526373919336
+selectfrommodel_extratrees_k50,selectfrommodel_extratrees_k50__extra_trees,50,Gaussian NB,0.9875776397515528,0.9847526373919336
+selectkbest_f_classif_k50,selectkbest_f_classif_k50__extra_trees,50,Linear SVC,0.9875776397515528,0.9847526373919336
+selectkbest_f_classif_k50,selectkbest_f_classif_k50__extra_trees,50,Extra Trees,0.9875776397515528,0.9847526373919336
+gaql,gaql__linear_svc__2026-07-05-09-31-46,5,Extra Trees,0.9813664596273292,0.9841322314049586
+gridsearch_best,gridsearch_best__best_model__2026-07-05-17-04-59,20,MLP,0.9813664596273292,0.9838011965025311
+gaql,gaql__linear_svc__2026-07-05-14-31-55,7,Gaussian NB,0.9875776397515528,0.9835340702854314
+selectkbest_mutual_info_classif_k20,selectkbest_mutual_info_classif_k20__extra_trees,20,Gaussian NB,0.9875776397515528,0.9797701149425289
+gaql,gaql__linear_svc__2026-07-05-14-31-55,7,MLP,0.9875776397515528,0.9797516145057129
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__extra_trees,50,MLP,0.9813664596273292,0.9795810615055698
+gaql,gaql__linear_svc0,28,Linear SVC,0.9813664596273292,0.9793606076630932
+selectfrommodel_extratrees_k50,selectfrommodel_extratrees_k50__extra_trees,50,Random Forest,0.9813664596273292,0.9793606076630932
+gaql,gaql__linear_svc__2026-07-05-09-31-46,5,Gaussian NB,0.9751552795031055,0.9752518667772906
+gridsearch_best,gridsearch_best__best_model__2026-07-05-17-04-59,20,Gaussian NB,0.9751552795031055,0.9750868486352358
+gaql,gaql__linear_svc0,28,MLP,0.9751552795031055,0.9741659014386286
+gaql,gaql__linear_svc__2026-07-05-09-31-46,5,Logistic Regression,0.968944099378882,0.9735446906035141
+gaql,gaql__linear_svc__2026-07-05-15-54-54,5,Gaussian NB,0.9751552795031055,0.9716248802655321
+variancethreshold,variancethreshold__extra_trees,20254,MLP,0.9751552795031055,0.969406496660595
+gaql,gaql__linear_svc__2026-07-05-09-31-46,5,Random Forest,0.9627329192546584,0.9685922857359367
+gaql,gaql__linear_svc__2026-07-05-15-54-54,5,MLP,0.9751552795031055,0.96787693551239
+gaql,gaql__linear_svc__2026-07-05-15-54-54,5,Extra Trees,0.9751552795031055,0.9666778356991182
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__mlp,50,MLP,0.968944099378882,0.9642128603104212
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__logistic_regression,50,MLP,0.968944099378882,0.9636951145467739
+gaql,gaql__linear_svc__2026-07-05-09-31-46,5,Linear SVC,0.9565217391304348,0.9633474712422082
+selectfrommodel_extratrees_k50,selectfrommodel_extratrees_k50__extra_trees,50,MLP,0.9627329192546584,0.9564690804546512
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__random_forest,50,MLP,0.9627329192546584,0.95297178934069
+gaql,gaql__linear_svc__2026-07-05-15-54-54,5,Linear SVC,0.9627329192546584,0.9523308846036119
+gaql,gaql__linear_svc,23,MLP,0.9503105590062112,0.9506912442396314
+acodqn,acodqn__linear_svc__2026-07-05-14-24-41,7,Logistic Regression,0.9565217391304348,0.9496969696969696
+acodqn,acodqn__linear_svc__2026-07-05-14-24-41,7,Gaussian NB,0.9565217391304348,0.9481915642696339
+gaql,gaql__linear_svc__2026-07-05-15-54-54,5,Random Forest,0.9565217391304348,0.9469953456173685
+gaql,gaql__linear_svc__2026-07-05-15-54-54,5,Logistic Regression,0.9565217391304348,0.9432568105295378
+acodqn,acodqn__linear_svc__2026-07-05-14-24-41,7,Random Forest,0.9503105590062112,0.942642843900321
+selectkbest_f_classif_k50,selectkbest_f_classif_k50__extra_trees,50,MLP,0.9565217391304348,0.9419170915630396
+acodqn,acodqn__linear_svc__2026-07-05-14-24-41,7,Extra Trees,0.9503105590062112,0.93881299332119
+acodqn,acodqn__linear_svc__2026-07-05-14-24-41,7,Linear SVC,0.9440993788819876,0.9380198520934678
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__gaussian_nb,50,MLP,0.9503105590062112,0.9302448221491131
+acodqn,acodqn__linear_svc__2026-07-05-14-24-41,7,MLP,0.937888198757764,0.9299317794046548
+selectkbest_mutual_info_classif_k20,selectkbest_mutual_info_classif_k20__extra_trees,20,MLP,0.9192546583850931,0.9114548670604755
+selectkbest_mutual_info_k50,selectkbest_mutual_info_k50__linear_svc,50,MLP,0.937888198757764,0.9109375447940191
+gaql,gaql__linear_svc__2026-07-05-09-31-46,5,MLP,0.9192546583850931,0.8956121607437397
+variancethreshold,variancethreshold__extra_trees,20254,Gaussian NB,0.8074534161490683,0.7557219662058371

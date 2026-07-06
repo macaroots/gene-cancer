@@ -1,0 +1,2 @@
+selector,subset_size,macro_f1_mean,macro_f1_std,genes,fitness,suggested_by
+todas_as_features,20531,1.0,0.0,todas,,baseline
