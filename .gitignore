@@ -6,3 +6,4 @@ notebooks/gene/
 notebooks/models/
 __pycache__/
 correlatio.csv
+.ipynb_checkpoints/
